@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chordZIC — player</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0f14; color: #e6edf3;
+         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 10; background: #0d1117cc; backdrop-filter: blur(8px);
+           border-bottom: 1px solid #1f2733; padding: 14px 18px; }
+  h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: .3px; }
+  h1 span { color: #58a6ff; }
+  .sub { color: #8b949e; font-size: 12px; margin-top: 3px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  input[type=search] { background: #0d1117; border: 1px solid #30363d; color: #e6edf3;
+                       border-radius: 8px; padding: 7px 10px; min-width: 220px; flex: 1 1 260px; }
+  button { cursor: pointer; font: inherit; }
+  .grid { display: grid; gap: 10px; padding: 16px 18px 90px;
+          grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .capsule { text-align: left; background: #111823; border: 1px solid #223041; color: #e6edf3;
+             border-radius: 14px; padding: 12px 14px; transition: .15s; position: relative; overflow: hidden; }
+  .capsule:hover { border-color: #2f6ba8; background: #142031; transform: translateY(-1px); }
+  .capsule .n { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .capsule .m { color: #8b949e; font-size: 11px; margin-top: 5px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .capsule .m b { color: #c9a45c; font-weight: 600; }
+  .capsule.playing { border-color: #22c55e; box-shadow: 0 0 0 1px #22c55e55 inset; }
+  .capsule.loading::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px;
+                            width: 40%; background: #58a6ff; animation: slide 1s infinite linear; }
+  @keyframes slide { from { left: -40% } to { left: 100% } }
+  .capsule .state { position: absolute; right: 10px; top: 10px; font-size: 11px; color: #22c55e; }
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; background: #0d1117f2; border-top: 1px solid #1f2733;
+          padding: 10px 18px; display: flex; gap: 12px; align-items: center; }
+  #dock .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c9d1d9; }
+  #dock button { background: #1f2a3a; border: 1px solid #2f6ba8; color: #cfe3ff; border-radius: 8px; padding: 6px 12px; }
+  #dock button:disabled { opacity: .4; }
+  #err { color: #ff7b72; font-size: 12px; padding: 0 18px 60px; }
+  .capsule .tr { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; align-items: center; }
+  .capsule .chk { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 7px;
+                  background: #0b1219; border: 1px solid #1f2b3a; font-size: 5px; color: #9fb0c3; }
+  .capsule .chk .dot { display: none;width: 4px; height: 4px; border-radius: 0px; }
+  .capsule .chk input { margin: 0; width: 6px; height: 6px; }
+  .capsule .chk.off { opacity: .45; text-decoration: line-through; }
+  /* Modal « accord en cours » — calqué sur chordZIC */
+  #nowmodal { position: fixed; inset: 0; z-index: 50; pointer-events: none; display: none; }
+  #nowmodal.on { display: block; }
+  #nm-circle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+               width: 210px; height: 210px; border-radius: 50%; pointer-events: auto; cursor: grab;
+               background: rgba(9,13,18,.88); backdrop-filter: blur(10px);
+               border: 1px solid #c9a45c66; box-shadow: 0 10px 40px #000a, 0 0 0 1px #0006 inset;
+               display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+               user-select: none; }
+  #nm-circle.drag { cursor: grabbing; }
+  #nm-chord { font-size: 54px; font-weight: 800; letter-spacing: .5px; color: #f5f0e6; line-height: 1; }
+  #nm-next  { font-size: 15px; color: #8b949e; margin-top: 6px; }
+  #nm-next b { color: #c9a45c; font-weight: 600; }
+  #nm-close { position: absolute; top: 8px; right: 14px; background: none; border: 0; color: #8b949e;
+              font-size: 16px; line-height: 1; padding: 4px; }
+  #nm-close:hover { color: #fff; }
+  #nm-sec { position: absolute; top: 22px; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #c9a45c99; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎵 chordZIC <span>— player by <i>Legoeland</i></span></h1>
+  
+  <div class="sub" id="sub">chargement…</div>
+  <div class="bar">
+    <input id="q" type="search" placeholder="filtrer par nom…" autocomplete="off">
+  </div>
+</header>
+<main class="grid" id="grid"></main>
+<div id="err"></div>
+<div id="nowmodal">
+  <div id="nm-circle">
+    <span id="nm-sec"></span>
+    <div id="nm-chord">—</div>
+    <div id="nm-next"></div>
+    <button id="nm-close" title="Fermer l'affichage (la lecture continue)">✕</button>
+  </div>
+</div>
+<div id="dock" hidden>
+  <span class="t" id="now">—</span>
+  <button id="stop" title="Arrêter">■ Stop</button>
+</div>
+
+<script>
+const grid = document.getElementById('grid');
+const sub = document.getElementById('sub');
+const errEl = document.getElementById('err');
+const dock = document.getElementById('dock');
+const nowEl = document.getElementById('now');
+// ── MOTEUR AUDIO ───────────────────────────────────────────────────────
+// L'ancienne boucle recopiait `audio.currentTime` depuis requestAnimationFrame
+// (gigue de 16–30 ms selon les frames) et chaque seek provoquait un trou de
+// décodage → boucle IRRÉGULIÈRE. `AudioBufferSourceNode.loop` (loopStart /
+// loopEnd) boucle à l'ÉCHANTILLON près, sans raccord ni latence.
+const P = {
+  ctx: null, buffer: null, src: null,
+  startedAt: 0, offsetSec: 0, playing: false,
+  loop: null, // { start, end } en SECONDES
+  fadeKey: null, faded: null,
+};
+function pctx() {
+  if (!P.ctx) P.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  return P.ctx;
+}
+function pDuration() { return P.buffer ? P.buffer.duration : 0; }
+function pStopSource() {
+  if (P.src) { try { P.src.onended = null; P.src.stop(); } catch {} P.src = null; }
+}
+function pPlay(fromSec = 0) {
+  if (!P.buffer) return;
+  const ctx = pctx();
+  if (ctx.state === 'suspended') void ctx.resume();
+  pStopSource();
+  const src = ctx.createBufferSource();
+  src.buffer = P.buffer;
+  src.connect(ctx.destination);
+  if (P.loop && P.loop.end > P.loop.start + 1e-3) {
+    src.loop = true;
+    src.loopStart = P.loop.start;
+    src.loopEnd = P.loop.end;
+  }
+  P.offsetSec = Math.max(0, fromSec);
+  P.startedAt = ctx.currentTime;
+  P.playing = true;
+  src.onended = () => {
+    if (P.src !== src) return;
+    P.src = null; P.playing = false;
+    if (P.loop) pPlay(P.loop.start); else stop();
+  };
+  src.start(0, P.offsetSec);
+  P.src = src;
+}
+function pPause() {
+  if (!P.playing) return;
+  P.offsetSec = pTime();
+  pStopSource();
+  P.playing = false;
+}
+function pStop() {
+  pStopSource();
+  P.playing = false;
+  P.offsetSec = 0;
+}
+function pTime() {
+  if (!P.buffer) return 0;
+  if (!P.playing) return P.offsetSec;
+  let t = P.offsetSec + (pctx().currentTime - P.startedAt);
+  if (P.loop && P.loop.end > P.loop.start + 1e-3) {
+    const start = P.loop.start, len = P.loop.end - start;
+    if (t >= P.loop.end) t = start + ((t - start) % len);
+  }
+  return Math.min(t, pDuration());
+}
+/**
+ * Fondu de RACCORD (12 ms) aux deux bornes de la boucle.
+ * Le WAV rendu se termine sur une queue de réverbération/delay encore audible
+ * (mesuré −27 dBFS sur les derniers échantillons) : boucler dessus produisait
+ * un claquement à chaque passage. Le fondu ne touche QUE les 12 ms de chaque
+ * borne (appliqué une seule fois par buffer+boucle).
+ */
+const SEAM_FADE_SEC = 0.012;
+function applySeamFade(start, end) {
+  if (!P.buffer) return;
+  const key = `${P.buffer.duration}:${start.toFixed(4)}:${end.toFixed(4)}`;
+  if (P.fadeKey === key) return;
+  P.fadeKey = key;
+  const sr = P.buffer.sampleRate;
+  const n = Math.max(2, Math.round(SEAM_FADE_SEC * sr));
+  const i0 = Math.max(0, Math.floor(start * sr));
+  const i1 = Math.min(P.buffer.length, Math.floor(end * sr));
+  if (i1 - i0 < 2 * n + 1) return; // boucle trop courte : on ne touche à rien
+  for (let ch = 0; ch < P.buffer.numberOfChannels; ch++) {
+    const d = P.buffer.getChannelData(ch);
+    for (let k = 0; k < n; k++) {
+      const g = k / (n - 1);
+      d[i0 + k] *= g;              // entrée en fondu
+      d[i1 - 1 - k] *= g;          // sortie en fondu
+    }
+  }
+  P.faded = key;
+}
+
+function pSetLoop(start, end) {
+  P.loop = end > start + 1e-3 ? { start, end } : null;
+  if (P.loop) applySeamFade(P.loop.start, P.loop.end);
+  if (P.playing) pPlay(pTime()); // réapplique loopStart/loopEnd sans dériver
+}
+let projects = [];
+let current = null;
+let abort = null;
+
+// ── Modal « accord en cours » ─────────────────────────────────────────────
+const NM = { el: null, circle: null, chord: null, next: null, sec: null,
+             tl: [], map: [], tempo: 120, raf: null, off: { x: 0, y: 0 }, loop: null };
+
+function secToBeat(sec, tempo, map) {
+  let b = 0, bpm = tempo || 120, t = 0;
+  const pts = [...(map || [])].sort((a, b2) => a.beat - b2.beat);
+  for (const e of pts) {
+    if (e.beat <= 0) { bpm = e.bpm || bpm; continue; }
+    const span = ((e.beat - b) * 60) / bpm;
+    if (t + span > sec) break;
+    t += span; b = e.beat; bpm = e.bpm || bpm;
+  }
+  return b + ((sec - t) * bpm) / 60;
+}
+
+function beatToSec(beat, tempo, map) {
+  let b = 0, bpm = tempo || 120, t = 0;
+  const pts = [...(map || [])].sort((a, b2) => a.beat - b2.beat);
+  for (const e of pts) {
+    if (e.beat <= 0) { bpm = e.bpm || bpm; continue; }
+    if (e.beat >= beat) break;
+    t += ((e.beat - b) * 60) / bpm; b = e.beat; bpm = e.bpm || bpm;
+  }
+  return t + ((beat - b) * 60) / bpm;
+}
+
+function chordAt(beat) {
+  const tl = NM.tl;
+  let cur = null, nxt = null;
+  for (let i = 0; i < tl.length; i++) {
+    if (tl[i].beat <= beat + 1e-6) { cur = tl[i]; nxt = tl[i + 1] || null; } else break;
+  }
+  return { cur, nxt };
+}
+
+function showNow(p) {
+  if (!NM.el) {
+    NM.el = document.getElementById('nowmodal');
+    NM.circle = document.getElementById('nm-circle');
+    NM.chord = document.getElementById('nm-chord');
+    NM.next = document.getElementById('nm-next');
+    NM.sec = document.getElementById('nm-sec');
+    const close = document.getElementById('nm-close');
+    close.addEventListener('click', (e) => { e.stopPropagation(); NM.el.classList.remove('on'); });
+    let drag = null;
+    NM.circle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#nm-close')) return;
+      drag = { sx: e.clientX, sy: e.clientY, ox: NM.off.x, oy: NM.off.y };
+      NM.circle.classList.add('drag');
+      NM.circle.setPointerCapture(e.pointerId);
+    });
+    NM.circle.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      NM.off = { x: drag.ox + (e.clientX - drag.sx), y: drag.oy + (e.clientY - drag.sy) };
+      NM.circle.style.transform = `translate(calc(-50% + ${NM.off.x}px), calc(-50% + ${NM.off.y}px))`;
+    });
+    NM.circle.addEventListener('pointerup', () => { drag = null; NM.circle.classList.remove('drag'); });
+    NM.circle.addEventListener('dblclick', () => {
+      NM.off = { x: 0, y: 0 };
+      NM.circle.style.transform = 'translate(-50%, -50%)';
+    });
+  }
+  NM.tl = p.timeline || [];
+  NM.map = p.tempoMap || [];
+  NM.tempo = p.tempo || 120;
+  // BOUCLE (comme chordZIC) : [locL, locR[ du projet ; à défaut, tout le morceau.
+  const lp = p.loop || { start: 0, end: 0 };
+  const dur = pDuration() || Infinity;
+  const s0 = lp.end > lp.start ? beatToSec(lp.start, NM.tempo, NM.map) : 0;
+  const musical = Number(p.musicEndSec) > 0.05 ? Math.min(Number(p.musicEndSec), dur) : dur;
+  const s1 = lp.end > lp.start ? Math.min(beatToSec(lp.end, NM.tempo, NM.map), dur) : musical;
+  NM.loop = (s1 > s0 + 0.05) ? { start: s0, end: s1 } : null;
+  // La boucle est déléguée au moteur (échantillon-exacte) : plus aucun seek.
+  pSetLoop(NM.loop ? NM.loop.start : 0, NM.loop ? NM.loop.end : 0);
+  NM.el.classList.add('on');
+  const tick = () => {
+    if (!P.playing) { NM.raf = null; return; }
+    const { cur, nxt } = chordAt(secToBeat(pTime(), NM.tempo, NM.map));
+    if (cur) {
+      NM.chord.textContent = cur.chord;
+      NM.next.innerHTML = nxt ? `puis <b>${nxt.chord}</b>` : '';
+      NM.sec.textContent = p.sig || '';
+    }
+    NM.raf = requestAnimationFrame(tick);
+  };
+  if (NM.raf) cancelAnimationFrame(NM.raf);
+  NM.raf = requestAnimationFrame(tick);
+}
+
+function hideNow() {
+  if (NM.raf) { cancelAnimationFrame(NM.raf); NM.raf = null; }
+  if (NM.el) NM.el.classList.remove('on');
+}
+
+function fmtBars(p) { return `${p.bars} mesure${p.bars > 1 ? 's' : ''}`; }
+
+const TRACK_COLORS = { 0: '#60a5fa', 2: '#fbbf24', 3: '#c084fc', 9: '#f87171', 4: '#34d399' };
+const AUDIO_COLORS = ['#22d3ee', '#a78bfa', '#fb923c', '#4ade80', '#f472b6', '#facc15'];
+
+function addCheck(host, kind, id, label, color, on) {
+  const l = document.createElement('label');
+  l.className = 'chk' + (on ? '' : ' off');
+  l.title = label + (on ? ' — audible' : ' — mutée');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.checked = on;
+  cb.dataset.kind = kind; cb.dataset.id = String(id);
+  cb.style.accentColor = color;
+  const dot = document.createElement('span');
+  dot.className = 'dot'; dot.style.background = color;
+  const txt = document.createElement('span'); txt.textContent = label;
+  l.append(cb, dot, txt);
+  l.addEventListener('click', (e) => e.stopPropagation());
+  cb.addEventListener('change', () => {
+    l.classList.toggle('off', !cb.checked);
+    l.title = label + (cb.checked ? ' — audible' : ' — mutée');
+  });
+  host.appendChild(l);
+}
+
+function render(list) {
+  grid.innerHTML = '';
+  for (const p of list) {
+    const el = document.createElement('div');
+    el.className = 'capsule';
+    el.dataset.name = p.name;
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.innerHTML = `<div class="n">${p.name}</div>
+      <div class="m"><span><b>${p.tempo}</b> BPM</span><span>${p.sig}</span>
+      <span>${fmtBars(p)}</span><span>${p.chords} acc.</span>${p.pattern ? `<span>${p.pattern}</span>` : ''}</div>
+      <div class="tr"></div>`;
+    const tr = el.querySelector('.tr');
+    for (const t of (p.tracks || [])) {
+      addCheck(tr, 'midi', t.channel, t.label || ('CH ' + t.channel),
+               TRACK_COLORS[t.channel] || '#26d3ff', !t.mute);
+    }
+    (p.audioTracks || []).forEach((a, i) => {
+      addCheck(tr, 'audio', a.id, a.name || 'Audio', AUDIO_COLORS[i % AUDIO_COLORS.length], !a.mute);
+    });
+    el.addEventListener('click', (e) => { if (e.target.closest('.chk')) return; play(p, el); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(p, el); }
+    });
+    grid.appendChild(el);
+  }
+  sub.textContent = `${list.length} projet(s) — clic sur une capsule pour écouter · cases = pistes audibles`;
+}
+
+async function play(p, el) {
+  if (current && current.el === el) { stop(); return; }
+  stop();
+  current = { el, name: p.name };
+  el.classList.add('loading');
+  errEl.textContent = '';
+  dock.hidden = false;
+  nowEl.textContent = `${p.name} — rendu en cours…`;
+  abort = new AbortController();
+  try {
+    const mids = [...el.querySelectorAll('input[data-kind=midi]')].filter(i => !i.checked).map(i => i.dataset.id);
+    const auds = [...el.querySelectorAll('input[data-kind=audio]')].filter(i => !i.checked).map(i => i.dataset.id);
+    const qs = new URLSearchParams({ name: p.name });
+    if (mids.length) qs.set('mute', mids.join(','));
+    if (auds.length) qs.set('muteAudio', auds.join(','));
+    const r = await fetch(`/api/render?${qs.toString()}`,
+                          { method: 'POST', signal: abort.signal });
+    if (!r.ok) throw new Error(await r.text());
+    const blob = await r.blob();
+    el.classList.remove('loading');
+    el.classList.add('playing');
+    if (!el.querySelector('.state')) {
+      const s = document.createElement('div'); s.className = 'state'; s.textContent = '▶'; el.appendChild(s);
+    }
+    P.buffer = await pctx().decodeAudioData(await blob.arrayBuffer());
+    showNow(p);          // fixe la boucle [L, R[ AVANT le départ
+    pPlay(0);
+    nowEl.textContent = `${p.name} — ${p.tempo} BPM`;
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    el.classList.remove('loading');
+    errEl.textContent = `⚠️ ${p.name} : ${String(e.message || e).slice(0, 200)}`;
+    nowEl.textContent = '—';
+  }
+}
+
+function stop() {
+  hideNow();
+  if (abort) { try { abort.abort(); } catch {} abort = null; }
+  pStop();
+  P.buffer = null;
+  if (current) {
+    current.el.classList.remove('playing', 'loading');
+    const s = current.el.querySelector('.state'); if (s) s.remove();
+  }
+  current = null;
+  dock.hidden = true;
+  nowEl.textContent = '—';
+}
+
+document.getElementById('stop').addEventListener('click', stop);
+window.__playerState = () => ({ loop: NM.loop, t: pTime(), paused: !P.playing, dur: pDuration(), faded: P.faded });
+// Fin de morceau / boucle : gérée par le moteur (`onended` dans pPlay).
+
+document.getElementById('q').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  render(projects.filter(p => p.name.toLowerCase().includes(q)));
+});
+
+fetch('/api/projects').then(r => r.json()).then(list => {
+  projects = list.sort((a, b) => a.name.localeCompare(b.name));
+  render(projects);
+}).catch(e => { sub.textContent = 'erreur de chargement'; errEl.textContent = String(e); });
+</script>
+</body>
+<div id="bottom">
+<span class="bottom"> By Legoeland </span>
+</div>
+</html>
